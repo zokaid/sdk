@@ -3,8 +3,8 @@
 What a product needs to use [ZOKA ID](https://zokaid.com): a Go package, a package for JavaScript and TypeScript
 on a server, and a GitHub Action that asks whether a site is up. Under the Apache License 2.0 (`LICENSE`).
 
-The SDK is written beside ZOKA ID, whose tests run it against the service. Each version of it comes with the ZOKA
-ID release of the same number, and is published here once that release runs.
+The SDK is written beside ZOKA ID, whose tests run it against the service. Each version of it is published here
+from the ZOKA ID release of the same number.
 
 ## Go
 

@@ -1,0 +1,78 @@
+name: release
+# The SDK is published from ZOKA ID, by hand: Actions → release → Run workflow, with a release of ZOKA ID — a tag of
+# github.com/zokaid/zokaid, as v1.2.3. The run takes kit/sdk as that release has it and runs its tests. It then makes
+# kit/sdk this repository's files — all but .github, which is this repository's own — as the one commit "ZOKA ID
+# v1.2.3", tagged v1.2.3 (.github/scripts/release.sh). A version is published once: a tag this repository has
+# already is left as it is.
+#
+# ZOKA ID's repository is private. It is read with a token of the GitHub App karagatan-modules-reader, which is
+# installed on the zokaid organization and may only read; its ID and private key are this repository's secrets
+# MODULES_APP_ID and MODULES_APP_PRIVATE_KEY. What is pushed here is pushed with this run's own token.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: A release of ZOKA ID, as its tag (v1.2.3). The SDK is published as that release has it, under the same version.
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: The SDK as ZOKA ID ${{ inputs.version }} has it
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: A release of ZOKA ID, and the App's secrets
+        env:
+          VERSION: ${{ inputs.version }}
+          HAS_APP_ID: ${{ secrets.MODULES_APP_ID != '' }}
+          HAS_APP_KEY: ${{ secrets.MODULES_APP_PRIVATE_KEY != '' }}
+        run: |
+          [[ "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::$VERSION is not a release of ZOKA ID (v1.2.3)"; exit 1; }
+          [ "$HAS_APP_ID" = true ] && [ "$HAS_APP_KEY" = true ] \
+            || { echo "::error::the secrets MODULES_APP_ID and MODULES_APP_PRIVATE_KEY are not both set: Settings → Secrets and variables → Actions"; exit 1; }
+      - uses: actions/checkout@v4
+        with:
+          path: sdk
+      - uses: actions/create-github-app-token@v2
+        id: zokaid
+        with:
+          app-id: ${{ secrets.MODULES_APP_ID }}
+          private-key: ${{ secrets.MODULES_APP_PRIVATE_KEY }}
+          owner: zokaid
+          repositories: zokaid
+          permission-contents: read
+      - uses: actions/checkout@v4
+        with:
+          repository: zokaid/zokaid
+          ref: refs/tags/${{ inputs.version }}
+          token: ${{ steps.zokaid.outputs.token }}
+          path: zokaid
+          sparse-checkout: kit/sdk
+          persist-credentials: false
+      # The tests on the oldest Go the module allows, and on the Node the action runs on.
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: zokaid/kit/sdk/go.mod
+          cache: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: The SDK's tests
+        working-directory: zokaid/kit/sdk
+        run: |
+          go vet ./...
+          go test -count=1 ./...
+          node --test test/*.test.js
+      - name: Published
+        working-directory: sdk
+        env:
+          VERSION: ${{ inputs.version }}
+        run: .github/scripts/release.sh "$VERSION" ../zokaid
