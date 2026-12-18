@@ -1,0 +1,33 @@
+{
+  "name": "@zokaid/sdk",
+  "version": "0.0.0",
+  "description": "ZOKA ID's SDK for JavaScript and TypeScript on a server: notices to a person's bell, ZOKA ID's health, and the GitHub Action uptime",
+  "license": "Apache-2.0",
+  "private": true,
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/zokaid/sdk.git"
+  },
+  "homepage": "https://github.com/zokaid/sdk",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./zokaid.d.ts",
+      "default": "./zokaid.js"
+    }
+  },
+  "types": "./zokaid.d.ts",
+  "files": [
+    "zokaid.js",
+    "zokaid.d.ts",
+    "uptime/action.yml",
+    "uptime/index.js",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.js"
+  }
+}

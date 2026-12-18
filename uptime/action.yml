@@ -1,0 +1,41 @@
+# Copyright 2026-present Karagatan LLC.
+# SPDX-License-Identifier: Apache-2.0
+#
+# Is the site up? A GitHub Action of ZOKA ID's SDK (its README.md): it asks an address a few times, as a browser
+# would, and fails the step when the site is down — GitHub's own notice of a failed run. Given a ZOKA ID product key
+# with the scope notify:send and accounts, it also puts a notice under each account's bell: one a day for one
+# address (UTC), however often it runs. It cannot tell anybody through ZOKA ID when ZOKA ID is what is down.
+name: ZOKA ID uptime
+description: Asks a site — ZOKA ID's health by default — whether it is up; fails the step when it is not, and can tell people through ZOKA ID.
+author: ZOKA
+inputs:
+  url:
+    description: What to ask. ZOKA ID's health by default, which is up only when ZOKA ID also says ok.
+    default: https://zokaid.com/api/v1/health
+  tries:
+    description: How many times to ask, five seconds apart, before the site is called down.
+    default: "3"
+  timeout:
+    description: The seconds an answer may take.
+    default: "10"
+  zokaid-key:
+    description: A ZOKA ID product key with the scope notify:send — pass it from a secret. Without it nobody is told through ZOKA ID.
+    default: ""
+  notify:
+    description: The ZOKA ID accounts to tell when the site is down — their ids, separated by commas or spaces.
+    default: ""
+  zokaid:
+    description: The ZOKA ID that tells them.
+    default: https://zokaid.com
+outputs:
+  up:
+    description: true or false.
+  status:
+    description: The HTTP status of the last answer; 0 when there was none.
+  ms:
+    description: The milliseconds the last try took.
+  error:
+    description: Why the site was called down; empty when it is up.
+runs:
+  using: node24
+  main: index.js
