@@ -1,6 +1,6 @@
 {
   "name": "@zokaid/sdk",
-  "version": "0.9.2",
+  "version": "0.9.3",
   "description": "ZOKA ID's SDK for JavaScript and TypeScript on a server: notices to a person's bell, the AI models given to a product on the service API's socket, ZOKA ID's health, and the GitHub Action uptime",
   "license": "Apache-2.0",
   "private": true,
