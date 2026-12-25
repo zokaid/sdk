@@ -1,7 +1,7 @@
 {
   "name": "@zokaid/sdk",
-  "version": "0.0.0",
-  "description": "ZOKA ID's SDK for JavaScript and TypeScript on a server: notices to a person's bell, ZOKA ID's health, and the GitHub Action uptime",
+  "version": "0.9.2",
+  "description": "ZOKA ID's SDK for JavaScript and TypeScript on a server: notices to a person's bell, the AI models given to a product on the service API's socket, ZOKA ID's health, and the GitHub Action uptime",
   "license": "Apache-2.0",
   "private": true,
   "repository": {
@@ -22,10 +22,14 @@
     "zokaid.d.ts",
     "uptime/action.yml",
     "uptime/index.js",
-    "README.md"
+    "README.md",
+    "LICENSE-APACHE"
   ],
+  "dependencies": {
+    "@arpabet/vrpc": "^0.3.0"
+  },
   "engines": {
-    "node": ">=20"
+    "node": ">=22"
   },
   "scripts": {
     "test": "node --test test/*.test.js"

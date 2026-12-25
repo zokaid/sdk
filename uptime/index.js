@@ -5,7 +5,9 @@
 // followed — and calls the site up at the first answer of 2xx; ZOKA ID's health (/api/v1/health) is up only when it
 // says ok as well. Down after every try, it fails the step and, given a product key and accounts, gives each
 // account a notice through ZOKA ID under one dedupe key per address: one a day (UTC), however often the workflow
-// runs. No dependencies: GitHub's runner gives Node 24, and the kit is the folder above.
+// runs. No dependencies: GitHub's runner gives Node 24, and the kit is the folder above. The Action asks from outside —
+// GitHub's runners are not the product's server —, and so it asks over HTTP, which ZOKA ID keeps for that: its health,
+// and the notices given from there (the kit with socket: false); the kit's socket, and its dependency, are not used.
 
 import { appendFileSync, realpathSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
@@ -95,7 +97,7 @@ async function main() {
     const run = env.GITHUB_SERVER_URL && env.GITHUB_REPOSITORY && env.GITHUB_RUN_ID ? `${env.GITHUB_SERVER_URL}/${env.GITHUB_REPOSITORY}/actions/runs/${env.GITHUB_RUN_ID}` : ''
     let zid
     try {
-      zid = new ZokaID({ issuer: input('zokaid', 'https://zokaid.com'), apiKey: key })
+      zid = new ZokaID({ issuer: input('zokaid', 'https://zokaid.com'), apiKey: key, socket: false })
     } catch (e) {
       command('warning', 'not told', e.message)
     }

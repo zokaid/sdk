@@ -75,7 +75,7 @@ test('tell gives each account one notice a day for the address', async (t) => {
     return json(200, { data: { id: 'n-' + n.account, state } })
   })
   t.after(z.close)
-  const zid = new ZokaID({ issuer: z.origin, apiKey: 'pid_x' })
+  const zid = new ZokaID({ issuer: z.origin, apiKey: 'pid_x', socket: false })
   const r = { up: false, status: 503, ms: 12, tries: 3, error: 'HTTP 503' }
   const url = 'https://games.example/'
   assert.deepEqual(await tell(zid, ['a1', 'capped'], url, r, 'https://github.com/example/games/actions/runs/7'), ['given', 'capped: counted, not given'])

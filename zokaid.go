@@ -1,7 +1,7 @@
 /*
  *
  * Copyright 2026-present Karagatan LLC.
- * SPDX-License-Identifier: Apache-2.0
+ * SPDX-License-Identifier: BUSL-1.1
  *
  */
 
@@ -10,9 +10,12 @@ Package zokaid is what a Go product needs to use ZOKA ID: the code a person type
 the redirect flow, the verification of what ZOKA ID signs, the sign-out calls, and the service API with its
 events.
 
-It is the Go part of ZOKA ID's SDK, github.com/zokaid/sdk, under the Apache License 2.0, and imports nothing but
-the standard library. Each version of it comes with the ZOKA ID release of the same number, whose tests ran it
-against the service.
+It is the Go part of ZOKA ID's SDK, github.com/zokaid/sdk, under the Business Source License 1.1 (LICENSE): production
+use is granted, except offering it to third parties as a hosted or embedded service that competes with Karagatan LLC's
+products, and each version is under the MPL 2.0 four years after it is published. It imports the standard library
+and, for the service API's socket (socket.go) — notices, the event stream, the AI models —, value-rpc:
+go.arpabet.com/value-rpc, the protocol ZOKA ID speaks there, under the same license. Each version of it comes with
+the ZOKA ID release of the same number, whose tests ran it against the service.
 
 	import zokaid "github.com/zokaid/sdk"
 
@@ -48,6 +51,9 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"go.arpabet.com/value"
+	"go.arpabet.com/value-rpc/valueclient"
 )
 
 // Config says which ZOKA ID, and who is asking.
@@ -71,9 +77,12 @@ type Config struct {
 	HTTP *http.Client
 }
 
-// Client talks to one ZOKA ID as one application.
+// Client talks to one ZOKA ID as one application. Close closes the service API's socket, when a call opened it.
 type Client struct {
 	cfg Config
+	// sock is the service API's socket while it is open, and ended when a stream on it was last ended (socket.go).
+	sock  valueclient.Client
+	ended time.Time
 
 	mu      sync.Mutex
 	doc     *discovery
@@ -289,6 +298,10 @@ type Claims struct {
 	Locale   string   `json:"locale"`
 	Email    string   `json:"email"`
 	Level    int      `json:"zoka:level"`
+	// Staff is the person's role on this application's staff, as its list in ZOKA ID gives it — admin, operator,
+	// reviewer: the application's own words. Empty for anyone not on the list. ZOKA ID says the role; what it
+	// allows is the application's to decide.
+	Staff string `json:"zoka:staff"`
 }
 
 // Passkey tells whether the sign-in was a passkey's with its user verified — not a recovery code's.
@@ -704,47 +717,177 @@ type Event struct {
 	At   int64             `json:"at"`
 }
 
-// Events reads the stream after an id. With wait the call is held until there is an event, up to twenty-five
-// seconds. The product keeps next and passes it the next time: an event is delivered at least once.
+// Events reads the stream after an id: the events there are, oldest first, and next — the id to pass the next time.
+// With wait, the call is held until there is an event, at most wait. An event is delivered at least once. The stream is
+// read on the service API's socket, which pushes it (events.watch); Watch keeps it open.
 func (c *Client) Events(ctx context.Context, after string, wait time.Duration) (events []Event, next string, err error) {
-	q := url.Values{}
-	if after != "" {
-		q.Set("after", after)
-	}
-	if wait > 0 {
-		q.Set("wait", strconv.Itoa(int(wait/time.Second)))
-	}
-	var out struct {
-		Events []Event `json:"events"`
-		Next   string  `json:"next"`
-	}
-	if err := c.api(ctx, http.MethodGet, "/events?"+q.Encode(), nil, "", &out); err != nil {
+	sctx, stop := context.WithCancel(ctx)
+	defer stop()
+	ch, cli, end, err := c.stream(sctx, "events.watch", wireEventsReq{After: after})
+	if err != nil {
 		return nil, after, err
 	}
-	return out.Events, out.Next, nil
+	open := true
+	defer func() {
+		if open {
+			end()
+		}
+	}()
+	var waited <-chan time.Time
+	if wait > 0 {
+		t := time.NewTimer(wait)
+		defer t.Stop()
+		waited = t.C
+	}
+	silence := time.NewTimer(eventsSilence)
+	defer silence.Stop()
+	next, got := after, false
+	for {
+		select {
+		case v, ok := <-ch:
+			if !ok {
+				// a replica that goes ends the stream: the next one is opened on a fresh socket
+				open = false
+				c.retire(cli, false)
+				if got {
+					return nil, next, nil
+				}
+				return nil, after, &Error{Code: "unavailable", Description: "the event stream ended before it said anything; try again", Status: 503}
+			}
+			var b wireEvents
+			if err := value.Unmarshal(v, &b); err != nil {
+				return nil, after, fmt.Errorf("zokaid: the event stream: %w", err)
+			}
+			got = true
+			if b.Next != "" {
+				next = b.Next
+			}
+			if len(b.Events) > 0 || wait <= 0 {
+				return b.events(), next, nil
+			}
+			silence.Reset(eventsSilence)
+		case <-waited:
+			if got {
+				return nil, next, nil
+			}
+			waited, wait = nil, 0 // the first batch is the answer
+		case <-silence.C:
+			c.retire(cli, false)
+			return nil, next, &Error{Code: "unavailable", Description: "the event stream said nothing for " + eventsSilence.String(), Status: 503}
+		case <-ctx.Done():
+			return nil, next, ctx.Err()
+		}
+	}
 }
 
-// Watch reads the stream for as long as ctx lives and hands each event to fn. It starts after the id given —
-// a product keeps the last id it handled — and tries again by itself when ZOKA ID is out of reach.
+// Watch reads the stream for as long as ctx lives and hands each event to fn, in order. It starts after the id given —
+// a product keeps the last id it handled —, keeps the stream open on the service API's socket, and opens it again by
+// itself after the last id it was given: when it ends — a replica of ZOKA ID that goes ends it —, when it says nothing
+// for a minute, and when ZOKA ID is out of reach. It returns, with ZOKA ID's *Error, when ZOKA ID refuses the key —
+// unauthorized: a key that is not known, or one replaced, whose error says when — or the key's scope — forbidden: it
+// does not open events:read —: asked again, it would be refused again, and the product is to learn it. Cancel ctx to
+// stop it, before Close: the stream then ends at ZOKA ID at once.
 func (c *Client) Watch(ctx context.Context, after string, fn func(Event)) error {
 	for {
-		events, next, err := c.Events(ctx, after, 25*time.Second)
+		var err error
+		after, err = c.watch(ctx, after, fn)
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
+		var refused *Error
+		if errors.As(err, &refused) && (refused.Code == "unauthorized" || refused.Code == "forbidden") {
+			return err
+		}
+		pause := watchPause
 		if err != nil {
-			select {
-			case <-ctx.Done():
-				return ctx.Err()
-			case <-time.After(3 * time.Second):
-			}
-			continue
+			pause *= 3
 		}
-		for _, e := range events {
-			fn(e)
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(pause):
 		}
-		after = next
 	}
+}
+
+// watch keeps one stream open until it ends, and answers the id to open the next one after.
+func (c *Client) watch(ctx context.Context, after string, fn func(Event)) (string, error) {
+	sctx, stop := context.WithCancel(ctx)
+	defer stop()
+	ch, cli, end, err := c.stream(sctx, "events.watch", wireEventsReq{After: after})
+	if err != nil {
+		return after, err
+	}
+	open := true
+	defer func() {
+		if open {
+			end()
+		}
+	}()
+	silence := time.NewTimer(eventsSilence)
+	defer silence.Stop()
+	for {
+		select {
+		case v, ok := <-ch:
+			if !ok {
+				open = false
+				c.retire(cli, false)
+				return after, nil
+			}
+			var b wireEvents
+			if err := value.Unmarshal(v, &b); err != nil {
+				return after, fmt.Errorf("zokaid: the event stream: %w", err)
+			}
+			for _, e := range b.events() {
+				fn(e)
+			}
+			if b.Next != "" {
+				after = b.Next
+			}
+			silence.Reset(eventsSilence)
+		case <-silence.C:
+			c.retire(cli, false)
+			return after, errors.New("zokaid: the event stream said nothing for " + eventsSilence.String())
+		case <-ctx.Done():
+			return after, ctx.Err()
+		}
+	}
+}
+
+var (
+	// eventsSilence: a stream that said nothing for so long — ZOKA ID says something every twenty-five seconds at
+	// least — is taken for lost, and opened again on a fresh socket. A test shortens it.
+	eventsSilence = time.Minute
+	// watchPause is how long Watch waits before it opens the stream again: three times as long after an error.
+	watchPause = time.Second
+)
+
+// wireEventsReq opens events.watch after an id.
+type wireEventsReq struct {
+	After string `value:"after,omitempty"`
+}
+
+// wireEvents is a batch of the stream as the socket carries it: none in a batch that says the stream is alive.
+type wireEvents struct {
+	Events []wireEvent `value:"events,omitempty"`
+	Next   string      `value:"next,omitempty"`
+}
+
+type wireEvent struct {
+	ID   string            `value:"id,omitempty"`
+	Type string            `value:"type,omitempty"`
+	Sub  string            `value:"sub,omitempty"`
+	Org  string            `value:"org,omitempty"`
+	Data map[string]string `value:"data,omitempty"`
+	At   int64             `value:"at,omitempty"`
+}
+
+func (b wireEvents) events() []Event {
+	out := make([]Event, len(b.Events))
+	for i, e := range b.Events {
+		out[i] = Event{ID: e.ID, Type: e.Type, Sub: e.Sub, Org: e.Org, Data: e.Data, At: e.At}
+	}
+	return out
 }
 
 // PutExportPart answers data.export.requested: the product's records for the account, as JSON Lines — one

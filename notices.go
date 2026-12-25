@@ -1,28 +1,26 @@
 /*
  *
  * Copyright 2026-present Karagatan LLC.
- * SPDX-License-Identifier: Apache-2.0
+ * SPDX-License-Identifier: BUSL-1.1
  *
  */
 
 package zokaid
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
-	"net/url"
 	"time"
 )
 
 /*
 Notices: what one of ZOKA's products tells a person, as a row under the person's bell with the product's
 name — a title, a sentence, and a page to open. It is mailed too only to somebody who chose to be mailed what the
-products tell them. The calls carry the product's key with the scope notify:send; a key stays on the product's
-server.
+products tell them. Notices are given and taken back on the service API's socket (socket.go), which the product's key
+opens, with the scope notify:send; a key stays on the product's server.
 
 	id, state, err := zid.Notify(ctx, zokaid.Notice{Account: sub, Title: "Your table is ready", Link: "https://zokagames.com/t/42"})
 */
@@ -55,18 +53,14 @@ const (
 // taken the next day (UTC); the cap is ZOKA ID's setting notices.product-daily-cap.
 var ErrCapped = errors.New("this product has given this account its notices of the day")
 
-// Notify puts a notice under a person's bell, and answers its id and Given — or Same.
+// Notify puts a notice under a person's bell, and answers its id and Given — or Same (notices.give).
 func (c *Client) Notify(ctx context.Context, n Notice) (id, state string, err error) {
-	in := map[string]any{"account": n.Account, "title": n.Title, "text": n.Text, "link": n.Link, "dedupe_key": n.DedupeKey}
+	in := wireNotice{Account: n.Account, Title: n.Title, Text: n.Text, Link: n.Link, DedupeKey: n.DedupeKey}
 	if !n.Expires.IsZero() {
-		in["expires_at"] = n.Expires.UnixMilli()
+		in.ExpiresAt = n.Expires.UnixMilli()
 	}
-	body, _ := json.Marshal(in)
-	var out struct {
-		ID    string `json:"id"`
-		State string `json:"state"`
-	}
-	if err := c.api(ctx, http.MethodPost, "/notifications", bytes.NewReader(body), "application/json", &out); err != nil {
+	var out wireGiven
+	if err := c.call(ctx, "notices.give", in, &out); err != nil {
 		var e *Error
 		if errors.As(err, &e) && e.Code == "capped" {
 			return "", "", ErrCapped
@@ -76,10 +70,32 @@ func (c *Client) Notify(ctx context.Context, n Notice) (id, state string, err er
 	return out.ID, out.State, nil
 }
 
-// Withdraw takes the product's own notice back from under the account's bell. One taken back already, or never
-// given, is an *Error of the code not_found.
+// Withdraw takes the product's own notice back from under the account's bell (notices.withdraw). One taken back
+// already, or never given, is an *Error of the code not_found.
 func (c *Client) Withdraw(ctx context.Context, account, id string) error {
-	return c.api(ctx, http.MethodDelete, "/notifications/"+url.PathEscape(id)+"?account="+url.QueryEscape(account), nil, "", nil)
+	return c.call(ctx, "notices.withdraw", wireNoticeRef{Account: account, ID: id}, nil)
+}
+
+// wireNotice is a notice as notices.give takes it.
+type wireNotice struct {
+	Account   string `value:"account,omitempty"`
+	Title     string `value:"title,omitempty"`
+	Text      string `value:"text,omitempty"`
+	Link      string `value:"link,omitempty"`
+	DedupeKey string `value:"dedupe_key,omitempty"`
+	ExpiresAt int64  `value:"expires_at,omitempty"`
+}
+
+// wireGiven is what notices.give answers.
+type wireGiven struct {
+	ID    string `value:"id,omitempty"`
+	State string `value:"state,omitempty"`
+}
+
+// wireNoticeRef names a notice for notices.withdraw.
+type wireNoticeRef struct {
+	Account string `value:"account,omitempty"`
+	ID      string `value:"id,omitempty"`
 }
 
 // Health is ZOKA ID saying that it can answer: its records are there, and the keys it signs with.
