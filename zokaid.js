@@ -60,7 +60,7 @@ export class ZokaIDError extends Error {
 
 export class ZokaID {
   // issuer is ZOKA ID's address; apiKey the product's key (pid_…), which giving and taking back a notice need, with
-  // the scope notify:send, and reading the AI models and saying what was spent on them, with integrations:read:ai;
+  // the scope notify:send, and reading the AI models and saying what was spent on them, with ai:read;
   // timeout the milliseconds a call may take. createClient stands in for @arpabet/vrpc's own, in tests.
   //
   // The calls with the key are made on the service API's socket — value-rpc over a WebSocket at the issuer's

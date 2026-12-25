@@ -15,7 +15,7 @@ export declare const SOCKET_PATH: '/api/v1/rpc'
 export interface Options {
   /** ZOKA ID's address; https://zokaid.com when left out. */
   issuer?: string
-  /** The product's key (pid_…), with the scope notify:send for notices, integrations:read:ai for the AI models and what was spent on them. It stays on the product's server. */
+  /** The product's key (pid_…), with the scope notify:send for notices, ai:read for the AI models and what was spent on them. It stays on the product's server. */
   apiKey?: string
   /** Milliseconds a call may take; 10 000 when left out. */
   timeout?: number
@@ -101,7 +101,7 @@ export declare class ZokaID {
   notify(notice: Notice): Promise<Given>
   /** Takes the product's own notice back. Throws not_found when it is not there. On the service API's socket. */
   withdraw(account: string, id: string): Promise<void>
-  /** The AI providers ZOKA ID gives this product, each with its models — none is an empty list. The key needs the scope integrations:read:ai. On the service API's socket. */
+  /** The AI providers ZOKA ID gives this product, each with its models — none is an empty list. The key needs the scope ai:read. On the service API's socket. */
   aiModels(): Promise<AIModel[]>
   /** One AI provider by its id. Throws not_found when it is not there or is switched off, forbidden when it is not given to this product. On the service API's socket. */
   aiModel(id: string): Promise<AIModel>

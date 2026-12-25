@@ -17,7 +17,7 @@ AI models: the AI providers ZOKA ID gives a product — Claude at Anthropic, Ope
 Ollama server —, each with the models the product may choose among. ZOKA's admins keep them in ZOKA ID's admin
 console (Settings → AI) and name the products each is given to; the product reads where the provider is, its
 models and its key, and calls a model itself — what it sends the model never passes through ZOKA ID. The calls carry
-the product's key with the scope integrations:read:ai; the answer holds the provider's key, so it stays on the
+the product's key with the scope ai:read; the answer holds the provider's key, so it stays on the
 product's server.
 
 	models, err := zid.AIModels(ctx)

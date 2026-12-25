@@ -74,7 +74,7 @@ const { id, state } = await zid.notify({
 })
 await zid.withdraw(sub, id)
 const { ok } = await zid.health() // no key needed
-const models = await zid.aiModels() // the key needs integrations:read:ai: [{ id, type, name, url, model, models, apiKey, version }]
+const models = await zid.aiModels() // the key needs ai:read: [{ id, type, name, url, model, models, apiKey, version }]
 await zid.reportAIUsage(models[0].id, { model: models[0].model, calls: 1, inputTokens: 1200, outputTokens: 340 })
 zid.close() // the socket the first call with the key opened
 ```
@@ -98,10 +98,10 @@ Every refusal is a `ZokaIDError` that carries ZOKA ID's code and status. When no
 ## The key
 
 The service API answers ZOKA's own products. ZOKA ID's operator registers a product and gives it a key. For
-notices alone, that is a key with the scope `notify:send`. The AI models need the scope `integrations:read:ai` —
-to read them and to say what was spent on them —, which a key is given on purpose; ZOKA ID's admin console gives an
-existing key a scope without making a new key. Hearing that they changed needs `events:read`, one of the scopes a key
-has unless it was made with fewer.
+notices alone, that is a key with the scope `notify:send`. The AI models need the scope `ai:read` — to read them and
+to say what was spent on them —, which a key is given on purpose (one given it by its earlier name,
+`integrations:read:ai`, has it); ZOKA ID's admin console gives an existing key a scope without making a new key.
+Hearing that they changed needs `events:read`, one of the scopes a key has unless it was made with fewer.
 
 The key stays on the product's server. A page, or an app's web view, would hand it to whoever opened it, and a
 Capacitor app is a web view. So the JavaScript package refuses a key wherever there is a document. It also sends

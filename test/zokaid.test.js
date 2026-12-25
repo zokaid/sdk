@@ -193,13 +193,13 @@ test('aiModels: none given is an empty list; a key without the scope throws forb
   const answers = [
     () => ({ models: [] }),
     () => {
-      throw vrpcError(8, 'function ai.models: forbidden: this key does not have the scope integrations:read:ai')
+      throw vrpcError(8, 'function ai.models: forbidden: this key does not have the scope ai:read')
     },
     () => ({ models: { id: 'int_1' } }),
   ]
   const zid = new ZokaID({ issuer: 'https://zokaid.example', apiKey: 'pid_x', createClient: sockets(() => answers.shift()()).createClient })
   assert.deepEqual(await zid.aiModels(), [])
-  await assert.rejects(zid.aiModels(), (e) => e.code === 'forbidden' && e.status === 403 && /integrations:read:ai/.test(e.message))
+  await assert.rejects(zid.aiModels(), (e) => e.code === 'forbidden' && e.status === 403 && /ai:read/.test(e.message))
   await assert.rejects(zid.aiModels(), (e) => e.code === 'bad_answer')
 })
 
